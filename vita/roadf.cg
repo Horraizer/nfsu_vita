@@ -1,0 +1,31 @@
+uniform sampler2D baseTex : TEXUNIT0;
+#ifndef NO_ROAD_REFLECTION
+uniform sampler2D roadTex : TEXUNIT1;
+#endif
+#ifndef NO_HEADLIGHT
+uniform sampler2D coneTex : TEXUNIT2;
+#endif
+uniform float4 flags;
+float4 main(float2 uv : TEXCOORD0, float4 tint : TEXCOORD1,
+    float3 head : TEXCOORD2, float3 planar : TEXCOORD3) : COLOR0 {
+    float4 src=tex2D(baseTex,uv);
+#ifdef ALPHA_TEST
+    if(src.a<flags.w)discard;
+#endif
+#ifdef NO_HEADLIGHT
+    float3 beam=float3(0,0,0);
+#else
+    float x=31.5+.32*head.z;
+    float mask=saturate(min(min(x-32,1-(x-48)*(16.0/255)),(63-x)*(31.0/255)));
+    float2 tc=.5+head.xy*float2(1,-1)/max(head.z,.001);
+    if(any(tc<0)||any(tc>1))mask=0;
+    float3 beam=tex2D(coneTex,saturate(tc)).rgb*float3(.8,.8,.9)*mask*flags.y;
+#endif
+#ifdef NO_ROAD_REFLECTION
+    float3 wet=float3(0,0,0);
+#else
+    float2 ruv=.5+planar.xy*float2(.5,-.5)/max(planar.z,.001);
+    float3 wet=tex2D(roadTex,ruv).rgb*src.a*tint.a*flags.x;
+#endif
+    return float4(src.rgb*(tint.rgb+beam)*2+wet,lerp(src.a*flags.z,1,flags.x));
+}

@@ -1,0 +1,17 @@
+// Indices are offsets into a 19-entry material palette, three rows per bone.
+uniform float4x4 wvp;
+uniform float4 shift;
+uniform float4 bones[57];
+float3 deform(float4 v,int i) {
+    return float3(dot(v,bones[i]),dot(v,bones[i+1]),dot(v,bones[i+2]));
+}
+void main(float3 point,float2 coord,float3 weight,float3 joint,
+    out float4 position : POSITION,out float2 uv : TEXCOORD0,out float4 tint : TEXCOORD1) {
+    float4 v=float4(point,1);
+    float3 p=deform(v,int(joint.x))*weight.x+
+             deform(v,int(joint.y))*weight.y+
+             deform(v,int(joint.z))*weight.z;
+    position=mul(float4(p,1),wvp);
+    uv=coord*shift.zw+shift.xy;
+    tint=float4(1,1,1,1);
+}

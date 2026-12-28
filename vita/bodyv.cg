@@ -1,0 +1,70 @@
+// Slot coordinates and GLOBALB powers match shaders/car_shaded.vert.glsl.
+#ifdef BODY_REPEAT
+// Four adjacent copies of the same mesh. Each pose supplies four clip
+// rows, three basis vectors and its own local camera position.
+uniform float4 poses[32];
+uniform float4 commonData[17];
+#define h0 commonData[0]
+#define h1 commonData[1]
+#define h2 commonData[2]
+#define h3 commonData[3]
+#define h4 commonData[4]
+#define h5 commonData[5]
+#define h6 commonData[6]
+#define h7 commonData[7]
+#define h8 commonData[8]
+#define h9 commonData[9]
+#define axes0 commonData[10]
+#define axes1 commonData[11]
+#define axes2 commonData[12]
+#define dMin commonData[13]
+#define dRange commonData[14]
+#define sMin commonData[15]
+#define sRange commonData[16]
+#else
+uniform float4x4 wvp;
+uniform float4 row0, row1, row2, eye;
+uniform float4 h0,h1,h2,h3,h4,h5,h6,h7,h8,h9;
+uniform float4 dMin,dRange,sMin,sRange;
+uniform float4 axes0,axes1,axes2;
+
+float3 basis(float3 a) {
+    return a.x*row0.xyz + a.y*row1.xyz + a.z*row2.xyz;
+}
+
+#endif
+
+float4 lighting(float3 n) {
+    return h0+h1*n.x*n.x+h2*n.y*n.y+h3*n.z*n.z+
+        h4*n.x*n.y+h5*n.z*n.x+h6*n.y*n.z+h7*n.x+h8*n.y+h9*n.z;
+}
+
+float power(float x,float p) { return p==0.0 ? 1.0 : pow(x,p); }
+
+void main(float3 point, float2 coord, float3 normal,
+#ifdef BODY_REPEAT
+    float slot,
+#endif
+    out float4 position : POSITION, out float2 uv : TEXCOORD0,
+    out float4 diffuse : TEXCOORD1, out float4 spec : TEXCOORD2,
+    out float3 dir : TEXCOORD3) {
+#ifdef BODY_REPEAT
+    int j=int(slot)*2;
+    position=point.x*poses[j]+point.y*poses[j+1]+point.z*poses[j+2]+poses[j+3];
+    float3 row0=poses[j+4].xyz,row1=poses[j+5].xyz,row2=poses[j+6].xyz;
+    float4 eye=poses[j+7];
+#define basis(a) ((a).x*row0 + (a).y*row1 + (a).z*row2)
+#else
+    position=mul(float4(point,1),wvp);
+#endif
+    float3 delta=eye.xyz-point;
+    float3 v=delta*rsqrt(max(dot(delta,delta),1e-18));
+    float nv=max(0.01,dot(normal,v));
+    float3 wr=basis(2*nv*normal-v);
+    float4 h=lighting(wr);
+    uv=float2(coord.x,lerp(coord.y,1-coord.y,eye.w));
+    diffuse=float4(lighting(basis(normal)).rgb,1)*(dMin+dRange*nv);
+    float3 s=sMin.xyz+sRange.xyz*power(nv,sMin.w);
+    spec=float4(0.5*h.rgb*power(saturate(h.w),sMin.w)*s,power(nv,sRange.w));
+    dir=float3(dot(axes0.xyz,wr),dot(axes1.xyz,wr),dot(axes2.xyz,wr));
+}

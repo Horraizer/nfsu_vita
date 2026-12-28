@@ -1,0 +1,6 @@
+file(READ "cutout.gxp" data HEX)
+if(NOT data MATCHES "^47585000")
+    message(FATAL_ERROR "Invalid GXP shader")
+endif()
+string(REGEX REPLACE "(..)" "0x\\1," bytes "${data}")
+file(WRITE "cutout.h" "alignas(16) static const unsigned char cutout_gxp[]={${bytes}};\n")

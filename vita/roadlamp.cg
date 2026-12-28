@@ -1,0 +1,26 @@
+// Only for lit, non-cutout road draws. Keep the vehicle projector,
+// cookie and wet reflection. Approximate the two far slopes with one
+// and fade out at the edge instead of branching outside the cone.
+uniform sampler2D baseTex : TEXUNIT0;
+#ifndef NO_ROAD_REFLECTION
+uniform sampler2D roadTex : TEXUNIT1;
+#endif
+uniform sampler2D coneTex : TEXUNIT2;
+uniform float4 flags;
+float4 main(float2 uv : TEXCOORD0, float4 tint : TEXCOORD1,
+    float3 head : TEXCOORD2, float3 planar : TEXCOORD3) : COLOR0 {
+    float4 src=tex2D(baseTex,uv);
+    float2 xy=head.xy/max(head.z,.001);
+    float2 tc=.5+xy*float2(1,-1);
+    float edge=128.0*(.5-max(abs(xy.x),abs(xy.y)));
+    float fade=min(.32*head.z-.5,2.1-head.z*(2.1/98.4375));
+    float mask=saturate(min(edge,fade));
+    float3 beam=tex2D(coneTex,saturate(tc)).rgb*float3(.8,.8,.9)*mask;
+#ifdef NO_ROAD_REFLECTION
+    float3 wet=float3(0,0,0);
+#else
+    float2 ruv=.5+planar.xy*float2(.5,-.5)/max(planar.z,.001);
+    float3 wet=tex2D(roadTex,ruv).rgb*src.a*tint.a*flags.x;
+#endif
+    return float4(src.rgb*(tint.rgb+beam)*2+wet,lerp(src.a*flags.z,1,flags.x));
+}

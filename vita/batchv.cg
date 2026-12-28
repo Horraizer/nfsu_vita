@@ -1,0 +1,11 @@
+// Each mesh keeps its original local coordinates and clip transform.
+uniform float4 palette[48];
+uniform float4 shift;
+uniform float4 style;
+void main(float3 point,float2 coord,float4 color,float slot,
+    out float4 position : POSITION,out float2 uv : TEXCOORD0,out float4 tint : TEXCOORD1) {
+    int j=int(slot);
+    position=point.x*palette[j]+point.y*palette[j+1]+point.z*palette[j+2]+palette[j+3];
+    uv=coord*shift.zw+shift.xy;
+    tint=float4(color.rgb*style.x+style.y,style.z);
+}

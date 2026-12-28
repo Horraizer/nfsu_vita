@@ -1,0 +1,12 @@
+uniform float4x4 wvp;
+uniform float4x4 beam;
+uniform float4 shift;
+void main(float3 point,float2 coord,float4 color,
+    out float4 position : POSITION,out float2 uv : TEXCOORD0,out float4 tint : TEXCOORD1,
+    out float3 head : TEXCOORD2,out float3 planar : TEXCOORD3) {
+    position=mul(float4(point,1),wvp);
+    uv=coord*shift.zw+shift.xy;
+    tint=color;
+    head=mul(float4(point,1),beam).xyw;
+    planar=position.xyw;
+}

@@ -1,0 +1,9 @@
+// The base scene stays at full resolution. D3D9 half-pixel correction
+// applies only to the sampled, reduced image during the composite.
+uniform sampler2D scene : TEXUNIT0;
+uniform sampler2D streaks : TEXUNIT1;
+float4 main(float2 uv : TEXCOORD0,float4 blend : TEXCOORD1) : COLOR0 {
+    float3 base=tex2D(scene,uv).rgb;
+    float3 blurred=tex2D(streaks,uv-float2(0.5/960.0,0.5/544.0)).rgb;
+    return float4(lerp(base,blurred,blend.xxx),1.0);
+}

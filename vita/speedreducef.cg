@@ -1,0 +1,7 @@
+uniform sampler2D scene : TEXUNIT0;
+float4 main(float2 uv : TEXCOORD0) : COLOR0 {
+    float2 d=float2(0.5/960.0,0.5/544.0);
+    float4 sum=tex2D(scene,uv-d)+tex2D(scene,uv+d);
+    sum+=tex2D(scene,uv+float2(d.x,-d.y))+tex2D(scene,uv+float2(-d.x,d.y));
+    return sum*0.25;
+}

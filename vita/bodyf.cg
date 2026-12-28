@@ -1,0 +1,51 @@
+uniform sampler2D baseTex : TEXUNIT0;
+#ifdef NO_ENVIRONMENT
+uniform float4 lamp;
+#elif defined(NATIVE_CUBE)
+uniform samplerCUBE atlas : TEXUNIT1;
+uniform float4 envMin,envRange,lamp;
+#else
+uniform sampler2D atlas : TEXUNIT1;
+uniform float4 envMin,envRange,lamp;
+
+float2 faceCoord(float3 d) {
+    float3 a=abs(d);
+    float2 origin,uv;
+    float radius;
+    if(a.x>=a.y && a.x>=a.z) {
+        radius=a.x;
+        origin=float2(d.x>=0?0:1,0);
+        uv=float2(d.x>=0?-d.z:d.z,-d.y);
+    } else if(a.y>=a.z) {
+        radius=a.y;
+        origin=d.y>=0 ? float2(2,0) : float2(0,1);
+        uv=float2(d.x,d.y>=0?d.z:-d.z);
+    } else {
+        radius=a.z;
+        origin=float2(d.z>=0?1:2,1);
+        uv=float2(d.z>=0?d.x:-d.x,-d.y);
+    }
+    // Keep all four linear taps inside the same 128-square face.
+    float2 tc=clamp(uv*(.5/max(radius,1e-12))+.5,.5/128,127.5/128);
+    return (origin+tc)*float2(1.0/3.0,.5);
+}
+#endif
+
+float4 main(float2 uv : TEXCOORD0, float4 diffuse : TEXCOORD1,
+            float4 spec : TEXCOORD2, float3 dir : TEXCOORD3) : COLOR0 {
+    float4 texel=tex2D(baseTex,uv);
+#ifdef ALPHA_TEST
+    if(texel.a<lamp.w)discard;
+#endif
+    float4 lighting=2*saturate(diffuse*.5);
+    float4 glint=saturate(spec);
+#ifdef NO_ENVIRONMENT
+    float3 env=float3(0,0,0);
+#elif defined(NATIVE_CUBE)
+    float3 env=texCUBE(atlas,dir).rgb*(envMin.xyz+glint.a*envRange.xyz);
+#else
+    float3 env=tex2D(atlas,faceCoord(dir)).rgb*(envMin.xyz+glint.a*envRange.xyz);
+#endif
+    float3 rgb=saturate(texel.rgb*lighting.rgb+texel.a*lighting.a*(glint.rgb+env));
+    return float4(rgb+(1-rgb)*lamp.rgb,saturate(texel.a*lighting.a));
+}

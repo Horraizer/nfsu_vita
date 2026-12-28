@@ -1,0 +1,319 @@
+#include "nfsu/intro_movie.h"
+#include "nfsu/audio_output.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+namespace {
+unsigned starts=0,stops=0;
+unsigned frozen_polls=0;
+bool refuse_output=false,lose_output=false;
+unsigned clock_step=100;
+std::uint64_t observed_clock=0;
+std::vector<std::int16_t> rendered;
+void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}
+}
+// Deterministic zero-latency device. It exercises the very same player and
+// resampler as the production outputs, without requiring a desktop speaker.
+namespace nfsu::audio {
+struct Output::Impl {Render render;mutable std::uint64_t clock=0;bool active=false;mutable std::string error;};
+Output::Output():impl_(std::make_unique<Impl>()){}
+Output::~Output(){stop();}
+bool Output::start(Render render,std::string& error) {
+    if(refuse_output){error="port busy";return false;}
+    impl_->render=std::move(render);impl_->active=true;++starts;return true;}
+void Output::stop(){if(impl_->active){impl_->active=false;++stops;}}
+std::string Output::error() const{return lose_output?"port lost":impl_->error;}
+Output::Stats Output::stats() const noexcept {
+    std::array<std::int16_t,1600> pcm{};
+    try {impl_->render(pcm.data(),clock_step);rendered.insert(rendered.end(),pcm.begin(),pcm.begin()+clock_step*2);}
+    catch(const std::exception& e){impl_->error=e.what();}
+    if(frozen_polls) --frozen_polls; else impl_->clock+=clock_step;observed_clock=impl_->clock;Stats s;s.played_frames=impl_->clock;return s;
+}
+}
+namespace {
+void display_geometry() {
+    for(unsigned source_h:{256U,512U}) {
+        nfsu::MovieFrame f;f.width=512;f.height=source_h;
+        f.display_width=640;f.display_height=480;
+        f.rgba.assign(std::size_t(f.width)*f.height*4,255);
+        for(unsigned y=0;y<f.height;++y)for(unsigned x=0;x<f.width;++x){
+            auto* q=f.rgba.data()+(std::size_t(y)*f.width+x)*4;
+            q[0]=static_cast<std::uint8_t>(x%251+1);
+            q[1]=static_cast<std::uint8_t>(y%251+1);
+        }
+        // Different encoded aspects must yield the same original display
+        // rectangle. Padded stride models framebufferBegin's byte pitch.
+        for(const auto dims:{std::array<unsigned,6>{1280,720,160,0,960,720},
+                             std::array<unsigned,6>{640,480,0,0,640,480},
+                             std::array<unsigned,6>{720,1280,0,370,720,540},
+                             std::array<unsigned,6>{1279,719,160,0,958,719}}) {
+            const unsigned w=dims[0],h=dims[1],left=dims[2],top=dims[3],dw=dims[4],dh=dims[5];
+            const std::size_t stride=w*4+28;
+            std::vector<std::uint8_t> dest(stride*h+32,23);
+            nfsu::blit_movie(f,dest.data()+16,w,h,stride);
+            for(unsigned y=0;y<h;++y) {
+                for(unsigned x=0;x<w;++x) {
+                    const auto* q=dest.data()+16+y*stride+x*4;
+                    const bool inside=x>=left&&x<left+dw&&y>=top&&y<top+dh;
+                    require(q[3]==255,"display alpha");
+                    if(inside) {
+                        const auto axis=[](unsigned n,unsigned source,unsigned target) {
+                            return std::clamp((n+.5)*source/target-.5,0.,double(source-1));
+                        };
+                        const double sx=axis(x-left,f.width,dw),sy=axis(y-top,f.height,dh);
+                        const unsigned x0=unsigned(sx),y0=unsigned(sy);
+                        const unsigned x1=std::min(x0+1,f.width-1),y1=std::min(y0+1,f.height-1);
+                        const auto get=[&](unsigned px,unsigned py,unsigned c) {
+                            return f.rgba[(std::size_t(py)*f.width+px)*4+c];
+                        };
+                        for(unsigned c=0;c<4;++c) {
+                            const double u=get(x0,y0,c)+(sx-x0)*(get(x1,y0,c)-get(x0,y0,c));
+                            const double l=get(x0,y1,c)+(sx-x0)*(get(x1,y1,c)-get(x0,y1,c));
+                            require(std::abs(q[c]-std::lround(u+(sy-y0)*(l-u)))<=1,"display filtered source mapping");
+                        }
+                    } else require(q[0]==0&&q[1]==0&&q[2]==0,"display black bars");
+                }
+                for(std::size_t i=w*4;i<stride;++i)require(dest[16+y*stride+i]==23,"display stride padding");
+            }
+            for(unsigned i=0;i<16;++i)require(dest[i]==23&&dest[dest.size()-1-i]==23,"display outer bounds");
+        }
+        f.display_height=0;bool failed=false;
+        std::array<std::uint8_t,4> dest{};
+        try{nfsu::blit_movie(f,dest.data(),1,1,4);}catch(const std::exception&){failed=true;}
+        require(failed,"incomplete display metadata accepted");
+    }
+}
+using Bytes=std::vector<std::uint8_t>;
+void u32(Bytes& b,unsigned v){for(unsigned i=0;i<4;++i)b.push_back(static_cast<std::uint8_t>(v>>(8*i)));}
+void append(Bytes& b,const char* tag,const Bytes& payload){b.insert(b.end(),tag,tag+4);u32(b,unsigned(payload.size()+8));b.insert(b.end(),payload.begin(),payload.end());}
+Bytes video(int dc=0) {
+    Bytes h(16,0);h[6]=33;h[8]=h[10]=16;h[13]=1;
+    std::vector<unsigned> bits;
+    for(unsigned j=0;j<6;++j){for(int i=7;i>=0;--i)bits.push_back((unsigned(dc)>>i)&1);bits.push_back(1);bits.push_back(0);}
+    while(bits.size()%16)bits.push_back(0);
+    Bytes payload(bits.size()/8,0);
+    for(std::size_t i=0;i<bits.size();++i)payload[(i/8)^1U]|=static_cast<std::uint8_t>(bits[i]<<(7-i%8));
+    h.insert(h.end(),payload.begin(),payload.end());return h;
+}
+Bytes header(unsigned rate=44100,unsigned frames=28) {
+    return {'P','T',0,0,253,128,1,2,130,1,2,132,3,
+        static_cast<std::uint8_t>(rate>>16),static_cast<std::uint8_t>(rate>>8),static_cast<std::uint8_t>(rate),
+        133,3,static_cast<std::uint8_t>(frames>>16),static_cast<std::uint8_t>(frames>>8),static_cast<std::uint8_t>(frames),255};
+}
+Bytes sound() {
+    Bytes b;u32(b,28);u32(b,0);u32(b,61);
+    for(unsigned ch=0;ch<2;++ch){b.insert(b.end(),{238,0,0,0,0});
+        for(int i=0;i<28;++i){const auto s=static_cast<unsigned short>((ch?-1:1)*i*100);b.push_back(static_cast<std::uint8_t>(s>>8));b.push_back(static_cast<std::uint8_t>(s));}}
+    return b;
+}
+Bytes fixture(int dc=0){Bytes b;append(b,"MADk",video(dc));append(b,"SCHl",header());append(b,"SCDl",sound());append(b,"SCEl",{});return b;}
+void write(const std::filesystem::path& p,const Bytes& b){std::ofstream f(p,std::ios::binary);f.write(reinterpret_cast<const char*>(b.data()),std::streamsize(b.size()));require(bool(f),"fixture write");}
+void rejects(const std::filesystem::path& path,const Bytes& b,bool audio=false) {
+    write(path,b);bool failed=false;
+    try {nfsu::MovieReader m(path.string());nfsu::MovieFrame f;
+        if(audio){std::vector<std::int16_t> pcm;while(m.next_audio(pcm)){};}else{while(m.next_video(f)){};}}
+    catch(const std::exception&){failed=true;}
+    require(failed,"corrupt movie accepted");
+}
+}
+int main() {
+    const auto stamp=std::chrono::high_resolution_clock::now().time_since_epoch().count();
+#ifdef _WIN32
+    const auto pid=_getpid();
+#else
+    const auto pid=getpid();
+#endif
+    const auto dir=std::filesystem::temp_directory_path()/("nfsu-intro-"+std::to_string(pid)+"-"+std::to_string(stamp));
+    try {
+        display_geometry();
+        std::filesystem::create_directories(dir/"Movies");
+        const auto path=dir/"movie.mad";
+        const auto original=fixture();write(path,original);
+        { nfsu::MovieReader m(path.string());nfsu::MovieFrame f;
+        require(m.next_video(f)&&f.width==16&&f.height==16&&f.timestamp_ms==0&&f.duration_ms==33,"frame metadata");
+        for(auto v:f.yuv)require(v==128,"DC transform");
+        require(!m.next_video(f),"video end");
+        std::vector<std::int16_t> pcm;require(m.next_audio(pcm)&&pcm.size()==56,"audio decode");
+        for(unsigned i=0;i<28;++i)require(pcm[i*2]==int(i)*100&&pcm[i*2+1]==-int(i)*100,"PCM reset");
+        require(!m.next_audio(pcm),"audio end");
+        std::vector<std::uint8_t> dest(32*32*4+32,23);nfsu::blit_movie(f,dest.data()+16,32,32,128);
+        for(unsigned i=0;i<16;++i)require(dest[i]==23&&dest[dest.size()-1-i]==23,"blit bounds");
+        require(dest[16+3]==255,"blit alpha"); }
+        {
+            const auto enhanced=dir/"test.nfm";
+            Bytes cache={'N','F','M','1'};u32(cache,1);u32(cache,unsigned(original.size()));u32(cache,0);
+            u32(cache,33*65536);
+            // One overlapping match and the required five final literals.
+            Bytes coded={0x1f,128,1,0};
+            unsigned n=960*720*3/2-1-4-15-5;
+            while(n>=255){coded.push_back(255);n-=255;}
+            coded.push_back(static_cast<std::uint8_t>(n));
+            coded.insert(coded.end(),{0x50,128,128,128,128,128});
+            u32(cache,unsigned(coded.size()));cache.insert(cache.end(),coded.begin(),coded.end());
+            write(enhanced,cache);
+            nfsu::MovieFrame planar,rgba;
+            {
+                nfsu::MovieReader a(path.string(),enhanced.string()),b(path.string(),enhanced.string());
+                require(a.next_video(planar,0,true)&&b.next_video(rgba)&&planar.yuv==rgba.yuv&&
+                        planar.width==960&&planar.height==720&&planar.rgba.capacity()==0&&
+                        rgba.rgba.size()==960*720*4,"enhanced planar frame skips RGBA storage");
+            }
+            cache.pop_back();write(enhanced,cache);
+            nfsu::MovieReader broken(path.string(),enhanced.string());
+            require(broken.next_video(planar,0,true)&&planar.width==16&&planar.rgba.empty(),
+                    "truncated enhanced cache resumes native planar frame");
+        }
+        // Authenticated retail duration is a full fixed-point dword. Its
+        // low word must survive parsing and cumulative scheduling.
+        Bytes precise;auto v=video();v[4]=0xE0;v[5]=0x5D;v[6]=0x21;v[7]=0;
+        for(unsigned i=0;i<2426;++i){append(precise,"MADk",v);if(!i)append(precise,"SCHl",header());}
+        append(precise,"SCDl",sound());append(precise,"SCEl",{});
+        write(path,precise);
+        {nfsu::MovieReader m(path.string());nfsu::MovieFrame f;unsigned i=0;
+         while(m.next_video(f)){
+             require(f.duration_units==2186720&&f.timestamp_units==std::uint64_t(i)*2186720,"fractional/cumulative MAD timebase");
+             require(f.timestamp_ms==std::uint64_t(i)*2186720/65535,"diagnostic timestamp conversion");++i;
+         }
+         require(i==2426,"long fractional timeline count");}
+        {
+            // Inter macroblock: copy all six blocks from the reference
+            // without motion or residuals. Split a header across read windows.
+            Bytes copy=video();copy.resize(18);copy[16]=0;copy[17]=128;
+            auto key=video(7);
+            for(unsigned i=0;i<4;++i)
+                key[4+i]=copy[4+i]=static_cast<unsigned char>((40u*65535u)>>(8*i));
+            Bytes movie;append(movie,"MADk",key);append(movie,"SCHl",header());
+            append(movie,"JUNK",Bytes(262144-12-movie.size(),0));
+            append(movie,"MADe",copy);append(movie,"MADm",copy);append(movie,"SCDl",sound());
+            write(path,movie);
+            nfsu::MovieReader normal(path.string()),late(path.string());
+            nfsu::MovieFrame f,p;
+            require(normal.next_video(f)&&late.next_video(p,0,true),"first planar frame");
+            require(p.rgba.empty()&&p.yuv==f.yuv,"planar pixels");
+            const auto expected=f.yuv;
+            require(normal.next_video(f)&&f.yuv==expected,"display-only copy");
+            require(normal.next_video(f)&&f.yuv==expected&&!normal.next_video(f),"reference copy");
+            for(auto played:{1920U,2048U,3839U,3840U}) {
+                nfsu::MovieReader timed(path.string());nfsu::MovieFrame visible;
+                require(timed.next_video(visible,0,true)&&timed.next_video(visible,played,true)&&
+                        visible.timestamp_units==(played<3840?40ULL:80ULL)*65535,
+                        "keep the current picture through its final sample");
+            }
+            require(late.next_video(p,48000,true)&&p.yuv==expected&&p.timestamp_units==f.timestamp_units&&
+                    p.timestamp_units==2ULL*p.duration_units&&!late.next_video(p,48000,true),
+                    "only discard late non-reference pictures");
+            std::vector<std::int16_t> samples;
+            require(late.next_audio(samples)&&samples.size()==56&&!late.next_audio(samples),"independent audio cursor");
+        }
+        auto bad=original;bad[4]=7;rejects(path,bad);
+        bad=original;bad.resize(25);rejects(path,bad);
+        bad=original;bad[16]=255;rejects(path,bad);
+        bad=original;bad[0]='X';rejects(path,bad);
+        bad=original;bad[24]=bad[25]=0;rejects(path,bad);
+        bad=original;bad.resize(bad.size()-9);rejects(path,bad,true);
+        for(const char* name:{"na_boot.mad","PSA.mad","e3_title.mad"})write(dir/"Movies"/name,fixture());
+        const auto normal=[] {return nfsu::IntroControl::continue_playback;};
+        const auto noop=[](const nfsu::MovieFrame&){};
+        auto r=nfsu::play_original_intro(dir.string(),[]{return nfsu::IntroControl::skip;},noop);
+        require(r.outcome==nfsu::IntroOutcome::skipped&&starts==0,"initial skip");
+        r=nfsu::play_original_intro(dir.string(),[]{return nfsu::IntroControl::quit;},noop);
+        require(r.outcome==nfsu::IntroOutcome::quit&&starts==0,"initial quit");
+        unsigned shown=0;rendered.clear();
+        r=nfsu::play_original_intro(dir.string(),normal,[&](const nfsu::MovieFrame& f){require(f.display_width==640&&f.display_height==480,"original display metadata");++shown;});
+        require(r.outcome==nfsu::IntroOutcome::completed&&r.movies_completed==3&&shown==3&&starts==3&&stops==3,"sequence completion/output cleanup");
+        require(rendered.size()>=62,"rendered audio missing");
+        for(unsigned i=0;i<31;++i){const unsigned phase=i*44100;const unsigned sample=std::min(27U,phase/48000);const unsigned next=std::min(27U,sample+1);const int expected=int((sample*100ULL*(48000-phase%48000)+next*100ULL*(phase%48000))/48000);require(rendered[i*2]==expected&&rendered[i*2+1]==-expected,"44.1kHz resampling");}
+        // Drive presentation with the actual fake-device sample position,
+        // including non-integral deadlines. This rejects 33ms/highword-only
+        // pacing and compares every presentation deadline to its source PTS.
+        Bytes timed;for(unsigned i=0;i<30;++i){append(timed,"MADk",v);if(!i)append(timed,"SCHl",header());}
+        append(timed,"SCDl",sound());append(timed,"SCEl",{});
+        for(const char* name:{"na_boot.mad","PSA.mad","e3_title.mad"})write(dir/"Movies"/name,timed);
+        unsigned index=0;clock_step=800;
+        r=nfsu::play_original_intro(dir.string(),normal,[&](const nfsu::MovieFrame& f){
+            const auto expected=std::uint64_t(index%30)*2186720;
+            require(f.timestamp_units==expected,"scheduled source timestamp");
+            const auto due=(expected*48+65534)/65535;
+            require(observed_clock>=due&&observed_clock<=due+clock_step,"fractional audio-clock presentation deadline");++index;
+        });
+        if(r.outcome!=nfsu::IntroOutcome::completed)std::fprintf(stderr,"timing error: %s index=%u\n",r.error.c_str(),index);
+        require(r.outcome==nfsu::IntroOutcome::completed&&index==90&&starts==stops,"fractional clocked completion");
+        clock_step=100;
+        for(const char* name:{"na_boot.mad","PSA.mad","e3_title.mad"})write(dir/"Movies"/name,fixture());
+        bool suspended=false;frozen_polls=2;
+        r=nfsu::play_original_intro(dir.string(),[&]{
+            if(!suspended && starts>3){suspended=true;std::this_thread::sleep_for(std::chrono::milliseconds(2100));}
+            return nfsu::IntroControl::continue_playback;
+        },noop);
+        require(r.outcome==nfsu::IntroOutcome::completed&&starts==stops,"resume after suspended wall time");
+        shown=0;r=nfsu::play_original_intro(dir.string(),[&]{return shown?nfsu::IntroControl::skip:nfsu::IntroControl::continue_playback;},[&](const nfsu::MovieFrame&){++shown;});
+        require(r.outcome==nfsu::IntroOutcome::skipped&&starts==stops,"active skip cleanup");
+        r=nfsu::play_original_intro(dir.string(),normal,[](const nfsu::MovieFrame&){throw std::runtime_error("presentation failed");});
+        require(r.outcome==nfsu::IntroOutcome::error&&starts==stops,"presentation error cleanup");
+        r=nfsu::play_original_intro((dir/"absent").string(),normal,noop);
+        require(r.outcome==nfsu::IntroOutcome::error&&starts==stops,"missing media cleanup");
+        write(dir/"Movies"/"01_DAY.mad",fixture(7));
+        shown=0;
+        r=nfsu::play_underground_prologue(dir.string(),normal,[&](const nfsu::MovieFrame& f){
+            require(f.display_width==640&&f.display_height==480,"prologue display geometry");++shown;
+        });
+        require(r.outcome==nfsu::IntroOutcome::completed&&r.movies_completed==1&&shown==1&&starts==stops,"UG0 prologue only, complete and release audio");
+        for(bool refuse:{true,false}) {
+            refuse_output=refuse;lose_output=!refuse;
+            shown=0;
+            r=nfsu::play_underground_prologue(dir.string(),normal,[&](const nfsu::MovieFrame&){++shown;});
+            require(r.outcome==nfsu::IntroOutcome::completed&&shown==1&&starts==stops,"video continues after output failure");
+            r=nfsu::play_underground_prologue(dir.string(),[&]{return shown==2?nfsu::IntroControl::quit:normal();},[&](const nfsu::MovieFrame&){++shown;});
+            require(r.outcome==nfsu::IntroOutcome::quit&&starts==stops,"silent playback honors quit");
+        }
+        refuse_output=true;lose_output=false;
+        auto malformed=fixture();
+        // SCDl has a valid outer size but cannot satisfy the declared count.
+        const auto bad_count=malformed.size()-sound().size()-8;
+        malformed[bad_count]=27;
+        write(dir/"Movies"/"01_DAY.mad",malformed);
+        r=nfsu::play_underground_prologue(dir.string(),normal,noop);
+        require(r.outcome==nfsu::IntroOutcome::error&&starts==stops,"silent mode preserves audio decode errors");
+        write(dir/"Movies"/"01_DAY.mad",fixture());
+        refuse_output=lose_output=false;
+        const auto before=starts;
+        r=nfsu::play_underground_prologue(dir.string(),[]{return nfsu::IntroControl::skip;},noop);
+        require(r.outcome==nfsu::IntroOutcome::skipped&&starts==before,"prologue skip does not start audio");
+        // Only the actual fresh-career filename exists: a wrong suffix or
+        // accidentally replaying the prologue must fail this sequence.
+        std::filesystem::remove(dir/"Movies"/"01_DAY.mad");
+        write(dir/"Movies"/"02_FAN_s.mad",fixture(11));
+        shown=0;r=nfsu::play_underground_epilogue(dir.string(),normal,[&](const nfsu::MovieFrame& f){
+            require(f.display_width==640&&f.display_height==480,"epilogue display geometry");++shown;
+        });
+        require(r.outcome==nfsu::IntroOutcome::completed&&r.movies_completed==1&&shown==1&&starts==stops,"UG0 epilogue filename and cleanup");
+        shown=0;r=nfsu::play_underground_epilogue(dir.string(),[&]{return shown?nfsu::IntroControl::skip:nfsu::IntroControl::continue_playback;},[&](const nfsu::MovieFrame&){++shown;});
+        require(r.outcome==nfsu::IntroOutcome::skipped&&starts==stops,"epilogue active skip cleanup");
+        for(const char* name:{"02_FAN_e.mad","04_GUM_s.mad"}) {
+            write(dir/"Movies"/name,fixture(13));shown=0;
+            r=nfsu::play_career_movie(dir.string(),name,normal,[&](const nfsu::MovieFrame&){++shown;});
+            require(r.outcome==nfsu::IntroOutcome::completed&&r.movies_completed==1&&shown==1&&starts==stops,"career movie complete and output released");
+            shown=0;r=nfsu::play_career_movie(dir.string(),name,[&]{return shown?nfsu::IntroControl::skip:nfsu::IntroControl::continue_playback;},[&](const nfsu::MovieFrame&){++shown;});
+            require(r.outcome==nfsu::IntroOutcome::skipped&&starts==stops,"career movie active skip releases output");
+            shown=0;r=nfsu::play_career_movie(dir.string(),name,[&]{return shown?nfsu::IntroControl::quit:nfsu::IntroControl::continue_playback;},[&](const nfsu::MovieFrame&){++shown;});
+            require(r.outcome==nfsu::IntroOutcome::quit&&starts==stops,"career movie quit is not completion");
+        }
+        r=nfsu::play_career_movie(dir.string(),"../movie.mad",normal,noop);
+        require(r.outcome==nfsu::IntroOutcome::error&&starts==stops,"career movie basename remains inside Movies");
+        std::filesystem::remove_all(dir);std::puts("PASS intro decoder/player lifecycle");return 0;
+    } catch(const std::exception& e){std::filesystem::remove_all(dir);std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}
+}

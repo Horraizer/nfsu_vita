@@ -1,0 +1,7 @@
+uniform sampler2D scene : TEXUNIT0;
+float4 main(float2 uv : TEXCOORD0,float4 offsets : TEXCOORD1) : COLOR0 {
+    float2 d=lerp(offsets.xy,offsets.zw,uv);
+    float4 sum=tex2D(scene,uv)+tex2D(scene,uv-d);
+    sum+=tex2D(scene,uv-2.0*d)+tex2D(scene,uv-3.0*d);
+    return sum*0.25;
+}

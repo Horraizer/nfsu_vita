@@ -1,0 +1,2 @@
+# Preserve authenticated text fixture and source bytes across checkouts.
+* -text

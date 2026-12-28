@@ -1,0 +1,23 @@
+// Road-only twin lobes. The projector still follows pitch and steering.
+// Distance and aperture use a single reciprocal and no cookie texture.
+uniform sampler2D baseTex : TEXUNIT0;
+#ifndef NO_ROAD_REFLECTION
+uniform sampler2D roadTex : TEXUNIT1;
+#endif
+uniform float4 flags;
+float4 main(float2 uv : TEXCOORD0, float4 tint : TEXCOORD1,
+    float3 head : TEXCOORD2, float3 planar : TEXCOORD3) : COLOR0 {
+    float4 src=tex2D(baseTex,uv);
+    float2 xy=head.xy/max(head.z,.001);
+    float2 offset=float2(abs(xy.x)-.105,xy.y)*float2(2.54,2.0);
+    float cone=saturate(1-dot(offset,offset));
+    float range=saturate(min(.32*head.z-.5,1.5-head.z*(1.5/98.4375)));
+    float3 beam=float3(.68,.68,.76)*(cone*cone*range);
+#ifdef NO_ROAD_REFLECTION
+    float3 wet=float3(0,0,0);
+#else
+    float2 ruv=.5+planar.xy*float2(.5,-.5)/max(planar.z,.001);
+    float3 wet=tex2D(roadTex,ruv).rgb*src.a*tint.a*flags.x;
+#endif
+    return float4(src.rgb*(tint.rgb+beam)*2+wet,lerp(src.a*flags.z,1,flags.x));
+}

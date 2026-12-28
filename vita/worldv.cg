@@ -1,0 +1,10 @@
+uniform float4x4 wvp;
+uniform float4 shift;
+uniform float4 scale;
+uniform float4 bias;
+void main(float3 point,float2 coord,float4 color,
+    out float4 position : POSITION,out float2 uv : TEXCOORD0,out float4 tint : TEXCOORD1) {
+    position=mul(float4(point,1),wvp);
+    uv=coord*shift.zw+shift.xy;
+    tint=color*scale+bias;
+}
