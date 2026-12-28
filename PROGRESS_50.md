@@ -63,6 +63,20 @@ An earlier allow-list omitted this bank and the Vita smoke test caught
 a failure between the opening movies and title. The current builder
 checks the bank before staging the SD tree.
 
+## Independent checks
+
+At 99c10a3, the snapshot matched the independently reviewed runtime and
+tests at 300fe4a8. Repeated Windows runs exposed a stack overflow in the
+race session test. Its large session fixtures now use heap storage.
+The game and stack limit were unchanged. The corrected executable
+passed 128 successive starts per configuration.
+
+At 300fe4a8, the desktop runs covered 433/433 default and 436/436
+Release checks with the PC fixtures enabled. These totals include
+targeted reruns after timeouts under load. At c94b5287, independent
+full runs also passed in both configurations with the same gameplay
+sources. The independent build verified VPK metadata and game settings.
+
 ## What remains to check
 
 No new physical console run was made for this snapshot. There is no
