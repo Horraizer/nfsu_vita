@@ -1918,7 +1918,8 @@ public:
             size_t bytes=0;
             for(size_t i=data_.size();i<src.size();++i){
                 const auto& r=src[i];
-                if(r.streamed_vertices||!r.data||!size(r))
+                // Texture plans validate both linear and compact sources.
+                if(r.streamed_vertices||(!r.data&&r.kind!=UploadResourceKind::texture)||!size(r))
                     throw std::runtime_error("invalid starter resource");
                 bytes+=align(size(r),64);
             }

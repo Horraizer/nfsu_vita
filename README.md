@@ -1,54 +1,87 @@
-# Underground for PlayStation Vita
+# ![Need for Speed Underground for PlayStation Vita](art/vita.svg)
 
-A native PS Vita port of Need for Speed Underground (2003). The renderer,
-audio output, controls and loading pipeline target Vita. The career,
-garage, vehicle simulation and race rules share source with the Switch port.
+**[Download UG Builder 56 for Windows (ZIP)](https://github.com/Horraizer/nfsu_vita/releases/download/ports-56/UG-Builder-56.zip)** | [Release page](https://github.com/Horraizer/nfsu_vita/releases/tag/ports-56) | [Status and limits](STATUS.md)
 
-**[Build your copy](builder/README.md)** | **[Progress and checks](PROGRESS_50.md)** |
-[Switch](https://github.com/Horraizer/nfsu_switch) |
-[Vita](https://github.com/Horraizer/nfsu_vita) |
-[New 3DS](https://github.com/Horraizer/nfsu_3ds)
+Take a career profile from the garage to the starting grid on PS Vita.
+This experimental native port of **Need for Speed Underground (2003)**
+shares its race rules and vehicle simulation with Switch. Vita handles
+the graphics, audio, controls and loading on the handheld.
 
-## Build 50 on Windows
+[Switch](https://github.com/Horraizer/nfsu_switch) | **PS Vita** | [New 3DS](https://github.com/Horraizer/nfsu_3ds) | [Builder guide](builder/README.md)
 
-1. Get the [source ZIP](https://github.com/Horraizer/nfsu_vita/archive/refs/tags/ports-50.zip)
-   and extract it to a short path such as D:/Ports/UG.
-2. Install Python 3.12 including Tk. Run **Build.cmd** and select **Python packages**.
-3. Select your console, the PC Underground 1.4 USA folder and the matching
-   Most Wanted (2005) PC installation for the M3 GTR. The donor can be
-   a folder, ZIP, 7z or ISO containing those installed files. A console
-   image or a disc containing only an installer will not work.
-4. Click **Check inputs**. Set up the [SDK and tools](builder/README.md#console-tools-and-installation)
-   for your target, or supply a trusted local gameplay build. New 3DS
-   still needs the data conversion tools. Select an output parent and
-   click **Build**. Copy only the finished output. Keep your saves.
+## Bring your own game
 
-These repositories contain source and development notes. Game data and
-console SDKs stay on your computer. The builder can fetch another target's
-source with Git. Select the current platform to use the local checkout.
+**The kit contains no retail game files.** Choose one Underground edition.
+The builder converts your files locally on Windows. Keep the output private.
+
+| Underground (2003) | Choose this input |
+| --- | --- |
+| PC 1.4 USA, English | Installed folder containing `Cars`, `Global` and `Tracks` |
+| PlayStation 2 USA | `SLUS_208.11` ISO |
+| GameCube USA | `GNDE69` ISO or GCM |
+| Original Xbox | `45410047` extracted folder containing `default.xbe` |
+
+**Optional BMW M3 GTR.** For Quick Race and New Game+, select your
+[matching Most Wanted PC installation](builder/README.md) or the
+PS2 USA Black Edition ISO (`SLUS_213.51`). Either works independently
+of the Underground source. Leave this row empty for the standard roster.
+
+## Build on Windows
+
+The kit includes the gameplay VPK and shaders. You can use it without VitaSDK.
+
+1. Install **64-bit Python 3.12** with the Python launcher and Tcl/Tk.
+   Extract the full kit to a short ASCII path such as `D:/UG56`.
+2. For a console source or the optional BMW, install the
+   [converter packages](STATUS.md#windows-setup).
+3. Run **Build.cmd** at the kit root. Keep the console window open.
+   If the browser stays closed, open the printed `127.0.0.1` address.
+4. Choose Underground, optionally add Most Wanted, then select
+   **PS Vita**. Use the file picker for large images.
+5. Pick an SD folder or ZIP and an output parent outside the kit and games.
+   Start the build. Wait for completion, then open `UG-vita-56` or
+   extract the finished ZIP.
 
 ## Install on Vita
 
-Copy the contents of the output's **ux0** directory to **ux0:**. The game
-directory must be **ux0:data/nfsu/**. Transfer **NFSU-Vita.vpk** separately
-and install it with VitaShell. The application ID is NFSUT0001. When
-building from source, see [Vita packaging and shaders](vita/package/README.md)
-for the one-time shader preparation step.
+The **VPK** installs the application. The **data folder** supplies the game.
+Transfer both from the same build.
 
-## Source map
+| Windows output | On the Vita |
+| --- | --- |
+| `ux0/data/nfsu/` | Copy to `ux0:data/nfsu/` |
+| `NFSU-Vita.vpk` | Transfer separately and install with VitaShell |
 
-- [vita](vita) contains platform code, Cg shaders, runtime tests and packaging.
-- [switch/race_main.cpp](switch/race_main.cpp) also hosts the Vita game loop.
-  The Vita CMake target selects the handheld backend.
-- [src](src) and [include](include) contain the shared game systems.
-- [docs](docs) includes the development archive. Historical Switch test
-  results and multiplayer features there describe their original targets.
+Back up `ux0:data/nfsu-saves/` before updating. Start with a fresh
+`ux0:data/nfsu/` when changing editions or removing the BMW. Check for
+`ux0:data/nfsu/Cars/` to catch an extra directory level.
 
-## Project notices
+Launch the installed application (`NFSUT0001`). Try a stock car in
+**Quick Race** before continuing a saved career.
 
-Unofficial fan project. The game and trademarks belong to their respective
-owners. There is no affiliation with EA, Nintendo or Sony. Publication
-of the source does not grant rights to game content. The movie decoder
-includes adaptations from FFmpeg n7.1 under LGPL 2.1. See the
-[license](third_party/ffmpeg-LGPL-2.1.txt). Other code has no
-repository-wide license grant.
+## Driving on Vita
+
+| Action | Input |
+| --- | --- |
+| Steer or change lanes in Drag | Left stick |
+| Accelerate / brake or reverse | R / L |
+| Handbrake / nitrous when fitted | Circle / hold Cross |
+| Shift up / down in Drag or manual | Right stick up / down |
+| Camera / horn | Triangle / hold Square |
+| Previous / next song | D-pad left / right |
+| Pause / reset when available | START / SELECT |
+| Confirm / back in menus | Cross / Circle |
+
+Use the **left stick** for the car. During a race the horizontal D-pad
+buttons control the playlist, including in Drag.
+
+## Project notes
+
+[Vita packaging and shaders](vita/package/README.md) | [Vita runtime](vita) | [Source map](STATUS.md#source-map)
+
+Vita3K reached the title screen in earlier tests. A full run on a physical Vita remains unverified.
+[Report a problem](https://github.com/Horraizer/nfsu_vita/issues) with your edition, build and steps.
+Keep game files, saves and personal details out of reports.
+
+Unofficial fan project, unaffiliated with EA or Sony. The game and trademarks
+belong to their respective owners. See [credits and licensing](STATUS.md#credits-and-licensing).

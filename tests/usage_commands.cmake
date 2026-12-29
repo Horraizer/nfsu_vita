@@ -12,8 +12,8 @@
 #
 #   registered  the names in the kCommands table, read out of src/main.cpp
 #   listed      the names in the usage text, read out of the built program
-#   documented  the names in README.md, read out of the "build/nfsu_probe"
-#               lines under "## Run"
+#   documented  the names in docs/CLI_REFERENCE.md, read out of the
+#               "build/nfsu_probe" lines under "## Run"
 #
 # and requires all three to be the same set, in both directions: no inventory
 # may be a subset of another. A command added to the table and nowhere else
@@ -203,9 +203,9 @@
 # one that leaves every inventory unchanged, and a printed line always
 # changes one.
 #
-# Run as:
-#   cmake -DPROBE=<nfsu_probe> -DSOURCE=<src/main.cpp> -DREADME=<README.md>
-#         -P usage_commands.cmake
+# Keep the original README parameter for standalone callers.
+#   cmake -DPROBE=<nfsu_probe> -DSOURCE=<src/main.cpp>
+#         -DREADME=<docs/CLI_REFERENCE.md> -P tests/usage_commands.cmake
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -395,13 +395,13 @@ if(NOT listed)
 endif()
 
 # ---------------------------------------------------------------------------
-# documented: the README, read out of its runnable command lines
+# documented: the CLI reference, read out of its runnable command lines
 # ---------------------------------------------------------------------------
 
 file(READ "${README}" readme_text)
 split_lines("${readme_text}" readme_lines)
 
-# The README shows one or more example invocations per command, all spelled
+# The CLI reference shows one or more invocations per command, all spelled
 # "build/nfsu_probe <name> ...", so more than one line can name the same
 # command. Prose mentions are written "nfsu_probe <name>" inside backticks
 # and are not runnable lines, so they are not counted here.
@@ -436,7 +436,7 @@ require_same_set(
     "the usage text" "${listed}")
 require_same_set(
     "the kCommands table" "${registered}"
-    "the README run lines" "${documented}")
+    "the CLI reference run lines" "${documented}")
 
 # ---------------------------------------------------------------------------
 # and the names in it must be the names the program answers to
@@ -850,7 +850,7 @@ if(undeclared_count GREATER 0)
     message(FATAL_ERROR
         "nfsu_probe dispatches ${undeclared}, which the kCommands table does "
         "not register. A command dispatched outside the table is listed in no "
-        "usage text and documented in no README line, so the three "
+        "usage text and documented in no CLI reference line, so the three "
         "inventories above agree while it works. Register it in the table, or "
         "remove the branch that dispatches it.")
 endif()

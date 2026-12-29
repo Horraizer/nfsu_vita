@@ -1,6 +1,9 @@
 #include "nfsu/intro_movie.h"
 #include "nfsu/audio_output.h"
+#include "nfsu/sha256.h"
+#include "race_grid_identities.h"
 #include <algorithm>
+#include <fstream>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -78,6 +81,30 @@ public:
     }
 };
 #endif
+// These three table entries do not exist on the original GameCube disc.
+// Only that edition may omit them. Verify its stored pair (both images
+// are uncompressed), without accepting a missing movie as an edition flag.
+bool gamecube_omission(const std::string& root,const std::string& name) {
+    if(name!="04_GUM_e.mad" && name!="NASCAR.mad" && name!="THX_logo.mad")return false;
+    constexpr std::size_t gc=2;
+    const auto matches=[&](const char* path,std::streamoff bytes,std::string_view digest) {
+        std::ifstream file(root+path,std::ios::binary|std::ios::ate);
+        if(!file || file.tellg()!=bytes)return false;
+        file.seekg(0);
+        Sha256 hash;
+        std::array<char,8192> buffer;
+        while(bytes>0) {
+            const auto n=std::min<std::streamoff>(bytes,buffer.size());
+            if(!file.read(buffer.data(),n))return false;
+            hash.update(buffer.data(),static_cast<std::size_t>(n));
+            bytes-=n;
+        }
+        return sha256_hex(hash.finish())==digest;
+    };
+    return matches("/Global/GLOBALB.BUN",1034656,grid_identity::globals[gc]) &&
+           matches("/FrontEnd/FrontB.lzc",3771380,grid_identity::fronts[gc]);
+}
+
 class MovieAudio {
     MovieReader& movie_;
     std::vector<std::int16_t> chunk_;
@@ -131,6 +158,9 @@ static IntroResult play_sequence(const std::string& root,const char* const* name
             const auto* name=names[index];
             const auto initial=poll(); if(initial!=IntroControl::continue_playback) {result.outcome=control_outcome(initial);return result;}
             const std::string basename(name);
+            if(gamecube_omission(root,basename)) {
+                result.outcome=IntroOutcome::skipped;return result;
+            }
             MovieReader movie(root+"/Movies/"+basename,
                 root+"/Movies720/"+basename.substr(0,basename.size()-4)+".nfm");
             MovieFrame frame;

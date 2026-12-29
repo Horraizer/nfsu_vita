@@ -169,6 +169,7 @@ public:
     bool load(const std::filesystem::path& root,std::string& error,unsigned tip=0);
     // Reference mode is for host diagnostics; runtime always uses the cache.
     static float indicator_x(double seconds) noexcept;
+    float indicator_key(double seconds) const noexcept;
     void draw(ScreenImage image,double seconds,bool cached=true) const;
     // The same generic package can cover the live GPU race during ending-NIS
     // readiness. No software framebuffer or synthetic progress percentage.
