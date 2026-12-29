@@ -21,8 +21,16 @@
 
 namespace {
 using Format=nfsu::TextureUploadFormat;
-using Resource=nfsu::UploadResource;
 using Bytes=std::vector<unsigned char>;
+
+// Exercise the shared compact-source contract even with the stock Vita
+// headers. The native validator lives in the shared GPU upload library.
+struct CompactImage { Bytes blocks; };
+struct Resource : nfsu::UploadResource { const CompactImage* indexed_source=nullptr; };
+bool has_upload_source(const Resource& r){
+    return !r.data&&r.texture.format==Format::rgba8&&r.indexed_source&&
+           r.indexed_source->blocks.size()==1024+r.bytes/4;
+}
 
 template<class F> void must_throw(F f){
     try{f();}catch(const std::runtime_error&){return;}
@@ -67,7 +75,48 @@ void texture(Format fmt,unsigned w,unsigned h,unsigned mips,bool road,
     must_throw([&]{drive::plan_texture(r,road);});
 }
 
+void indexed_texture(unsigned w,unsigned h,unsigned levels,bool road){
+    CompactImage image;
+    auto& data=image.blocks;
+    data.resize(1024);
+    for(unsigned i=0;i<1024;++i)data[i]=static_cast<unsigned char>(i*17+i/19);
+    Bytes pixels;
+    for(unsigned mip=0;mip<levels;++mip){
+        const unsigned count=std::max(1u,w>>mip)*std::max(1u,h>>mip);
+        for(unsigned j=0;j<count;++j){
+            const unsigned index=(mip*37+j*11+j/17)&255;
+            data.push_back(static_cast<unsigned char>(index));
+            for(auto c:{2u,1u,0u,3u})pixels.push_back(data[4*index+c]);
+        }
+    }
+    Resource r{};
+    r.kind=nfsu::UploadResourceKind::texture;
+    r.texture.width=w;r.texture.height=h;r.texture.mip_count=levels;
+    r.texture.format=Format::rgba8;
+    r.bytes=r.texture.bytes=pixels.size();
+    r.data=pixels.data();
+    const auto plain=drive::plan_texture(r,road);
+    Bytes reference(plain.span()+64,0x5a),actual=reference;
+    plain.copy(reference.data(),r.data);
+    r.indexed_source=&image;
+    must_throw([&]{drive::plan_texture(r,road);});
+    r.data=nullptr;
+    const auto indexed=drive::plan_texture(r,road);
+    assert(indexed.bytes==plain.bytes&&indexed.levels==plain.levels&&indexed.linear==plain.linear);
+    indexed.copy(actual.data(),nullptr);
+    assert(actual==reference);
+    data.pop_back();
+    must_throw([&]{drive::plan_texture(r,road);});
+    r.indexed_source=nullptr;
+    must_throw([&]{drive::plan_texture(r,road);});
+}
+
 void textures(){
+    indexed_texture(4,16,1,false);
+    indexed_texture(64,32,7,false);
+    indexed_texture(32,64,7,true);
+    indexed_texture(256,256,9,true);
+    indexed_texture(24,16,1,true);
     texture(Format::rgba8,64,64,7,false,1,16384);
     texture(Format::rgba8,64,64,7,true,4,21760);
     texture(Format::rgba8,256,256,9,true,5,349184);

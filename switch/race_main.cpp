@@ -396,19 +396,19 @@ public:
     void show(const std::vector<std::string>& lines, const std::vector<unsigned char>* rgba = nullptr) {
         if(loading_) {
 #ifdef NFSU_VITA_APP
-            // This screen is static except for the authored bar. Leave
+            // The indicator moves or fades depending on the page. Leave
             // its last surface displayed on equal poses. Progress still
             // polls cancellation at every loader checkpoint.
             const auto seconds=ms(armGetSystemTick()-loading_start_)/1000;
-            const float x=RaceLoadingArt::indicator_x(seconds);
-            if(opened_&&displayed_indicator_&&*displayed_indicator_==x)return;
+            const float key=loading_->indicator_key(seconds);
+            if(opened_&&displayed_indicator_&&*displayed_indicator_==key)return;
 #endif
             if(!opened_ && !open())throw std::runtime_error("framebuffer unavailable");
             u32 stride=0;auto* pixels=static_cast<unsigned char*>(framebufferBegin(&fb_,&stride));
             if(!pixels)throw std::runtime_error("framebuffer unavailable");
 #ifdef NFSU_VITA_APP
             loading_->draw({pixels,width,height,stride},seconds);
-            displayed_indicator_=x;
+            displayed_indicator_=key;
 #else
             loading_->draw({pixels,width,height,stride},ms(armGetSystemTick()-loading_start_)/1000);
 #endif

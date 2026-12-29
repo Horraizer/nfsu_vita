@@ -716,7 +716,7 @@ if(NFSU_BUILD_TESTS)
     # nfsu_probe registers a command in one place, and print_usage() composes
     # the usage line out of the name main() dispatches on. This reads the
     # command inventory back out of three independent places - the kCommands
-    # table in the source, the built program's usage text, and the README's
+    # table in the source, the built program's usage text, and the CLI guide's
     # run lines - and requires all three to be the same set, so a command
     # added to one of them alone is named as missing from the others. It then
     # checks the shape of main(), because a command dispatched from anywhere
@@ -728,7 +728,7 @@ if(NFSU_BUILD_TESTS)
     add_test(NAME nfsu_probe_usage_commands
         COMMAND ${CMAKE_COMMAND} -DPROBE=$<TARGET_FILE:nfsu_probe>
                 -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
-                -DREADME=${CMAKE_CURRENT_SOURCE_DIR}/README.md
+                -DREADME=${CMAKE_CURRENT_SOURCE_DIR}/docs/CLI_REFERENCE.md
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/usage_commands.cmake
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 

@@ -350,6 +350,40 @@ void test_remote_shift_playback(const std::filesystem::path* root) {
         check(std::all_of(pcm.begin(),pcm.end(),[](auto v){return v==0;}),"inactive rival cancels both shift actors");
     }
 }
+void test_tyre_sine_oscillator() {
+    // A minimal ABK graph feeds callback 28 into a single Player pitch.
+    // Unity Q16 gain exposes the original signed sine samples directly.
+    using namespace nfsu::audio;
+    std::vector<std::uint8_t> bank(0x10c);
+    const auto word=[&](unsigned at,unsigned value) {
+        for(unsigned i=0;i<4;++i)bank[at+i]=std::uint8_t(value>>(i*8));
+    };
+    constexpr unsigned module=0x40,code=0x80,data=0xa0,osc=data+24,player=osc+16;
+    word(0x1c,module);word(0x20,0x100);word(0x30,0x100);
+    word(module+40,code);word(module+44,data);
+    const std::uint8_t wiring[]={
+        0x56,0x8b,0x74,0x24,8, 0x56,0xe8,28,0,0,0,
+        0x89,0x46,52, 0x83,0xc6,16, 0x56,0xe8,27,0,0,0, 0x5e,0xc3};
+    std::copy(std::begin(wiring),std::end(wiring),bank.begin()+code);
+    word(0x100,2);word(0x104,code+7);word(0x108,code+19);
+    word(osc+8,1024);word(osc+12,65536);
+    word(player+4,0xf0);bank[player+14]=1;word(0xf0,1);word(0xf8,1);
+    EngineAudioGraph graph;
+    graph.load_effect(bank);
+    const auto tick=[&](float dt) {
+        int pitch=0;
+        graph.effect_tick({},[&](unsigned,const EngineAudioVoice& v){pitch=v.pitch_q12;return 0;},dt);
+        return pitch;
+    };
+    // Original 0x64D960 and 0x6527A0, including the saturated extrema and wrap.
+    for(int expected:{0,25079,46340,60547,65535,60547,46340,25079,0,
+                      -25079,-46340,-60547,-65535,-60547,-46340,-25079,0})
+        check(tick(64.F)==expected,"tyre sine quadrant or phase wrap");
+    graph.reset_effect();
+    for(int expected:{0,0,402,804,804,804,1206})
+        check(tick(.5F)==expected,"tyre sine round-to-even phase");
+}
+
 void test_original_engine_rpm() {
     for(const auto& row:kNativeEngineRpm) {
         float physical=0,maximum=0;std::memcpy(&physical,&row.rpm,4);std::memcpy(&maximum,&row.maximum,4);
@@ -1711,6 +1745,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if(argc>2)throw std::runtime_error("usage: nfsu_race_audio_tests [RETAIL_ROOT [--m3-audio|--m3-fallback]]");
+        test_tyre_sine_oscillator();
         test_original_engine_rpm();
         test_bank_audio_random();
     test_collision_bank_random();
