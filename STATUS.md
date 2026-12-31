@@ -1,6 +1,14 @@
 # PlayStation Vita | Status for v1.02
 
-[Install and play](README.md) | [Download UG Builder 57](https://github.com/Horraizer/nfsu_vita/releases/download/v1.02/UG-Builder-57.zip) | [Builder reference](builder/README.md)
+[Install and play](README.md) | [Download UG Builder 58](https://github.com/Horraizer/nfsu_vita/releases/download/ports-58/UG-Builder-58.zip) | [Builder reference](builder/README.md)
+
+## Builder 58
+
+This kit includes the merged traffic changes for all three platforms.
+It updates drag traffic preparation and the simulation before GO, including
+events 29 and 78. Timing can still differ from the original games.
+The Windows launcher checks for a newer complete release before opening.
+Use `Build.cmd --offline` to stay on this edition.
 
 ## Traffic changes in v1.02
 
