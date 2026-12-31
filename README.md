@@ -1,6 +1,6 @@
 # ![Need for Speed Underground for PlayStation Vita](art/vita.svg)
 
-**[Download UG Builder 57 for Windows (ZIP)](https://github.com/Horraizer/nfsu_vita/releases/download/ports-57/UG-Builder-57.zip)** | [Release page](https://github.com/Horraizer/nfsu_vita/releases/tag/ports-57) | [Status and limits](STATUS.md)
+**[Download UG Builder 57 for Windows (ZIP)](https://github.com/Horraizer/nfsu_vita/releases/download/v1.02/UG-Builder-57.zip)** | [v1.02 release notes](https://github.com/Horraizer/nfsu_vita/releases/tag/v1.02) | [Status and limits](STATUS.md)
 
 Take a career profile from the garage to the starting grid on PS Vita.
 This experimental native port of **Need for Speed Underground (2003)**
